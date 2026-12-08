@@ -48,6 +48,86 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     exit;
 }
 
+// Handle Booking Renewal: book the immediately following 4-hour slot if it is free
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'renew_booking') {
+    $token = $_POST['csrf_token'] ?? '';
+    if (validateCSRFToken($token)) {
+        $resId = (int)($_POST['reservation_id'] ?? 0);
+
+        $checkStmt = $pdo->prepare("
+            SELECT r.*, e.equipment_name, e.requires_approval, e.status AS equipment_status
+            FROM reservations r
+            JOIN equipment e ON r.equipment_id = e.equipment_id
+            WHERE r.reservation_id = ? AND r.user_id = ?
+        ");
+        $checkStmt->execute([$resId, $userId]);
+        $res = $checkStmt->fetch();
+
+        if (!$res) {
+            setFlash('error', 'Reservation not found.');
+        } elseif (!in_array($res['status'], ['pending', 'confirmed', 'checked_out'], true)) {
+            setFlash('warning', 'Only Pending, Confirmed or Checked-Out reservations can be renewed.');
+        } elseif (strtotime($res['end_time']) <= time()) {
+            setFlash('warning', 'Reservation #' . $resId . ' has already ended and can no longer be renewed.');
+        } elseif ($res['equipment_status'] !== 'operational') {
+            setFlash('warning', 'Renewal unavailable: the equipment is not currently operational.');
+        } else {
+            $next = getNextSlotWindow($res['end_time']);
+            $equipmentId = (int)$res['equipment_id'];
+
+            $pdo->beginTransaction();
+            try {
+                // Serialize concurrent bookings on the same apparatus
+                $lock = $pdo->prepare("SELECT equipment_id FROM equipment WHERE equipment_id = ? FOR UPDATE");
+                $lock->execute([$equipmentId]);
+
+                $availability = getWindowAvailability($pdo, $equipmentId, $next['start'], $next['end']);
+
+                if ($availability !== 'free') {
+                    $pdo->rollBack();
+                    setFlash('error', 'Renewal failed: the next slot (' . $next['label'] . ') is '
+                        . ($availability === 'maintenance' ? 'blocked by scheduled maintenance.' : 'already booked.'));
+                } else {
+                    $newStatus = ((int)$res['requires_approval'] === 1) ? 'pending' : 'confirmed';
+
+                    $ins = $pdo->prepare("
+                        INSERT INTO reservations (
+                            equipment_id, user_id, start_time, end_time, purpose, cert_verified, status, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 1, ?, NOW())
+                    ");
+                    $ins->execute([$equipmentId, $userId, $next['start'], $next['end'], $res['purpose'], $newStatus]);
+                    $newId = (int)$pdo->lastInsertId();
+
+                    $pdo->commit();
+
+                    createNotification(
+                        $userId,
+                        'Reservation Renewed',
+                        sprintf(
+                            'Reservation #%d for %s has been renewed as #%d for the next slot (%s). Status: %s.',
+                            $resId,
+                            $res['equipment_name'],
+                            $newId,
+                            $next['label'],
+                            strtoupper($newStatus)
+                        ),
+                        'system'
+                    );
+
+                    setFlash('success', 'Reservation #' . $resId . ' renewed for ' . $next['label'] . ' (new booking #' . $newId . ', ' . $newStatus . ').');
+                }
+            } catch (Exception $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                setFlash('error', 'System Exception: ' . $e->getMessage());
+            }
+        }
+    }
+    header('Location: my_bookings.php');
+    exit;
+}
+
 // Handle Mark All Notifications Read
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'mark_notifs_read') {
     $token = $_POST['csrf_token'] ?? '';
@@ -62,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
 // Fetch user reservations
 $resQuery = $pdo->prepare("
-    SELECT r.*, e.equipment_name, e.model_number, e.lab_location, u.full_name AS reviewer_name
+    SELECT r.*, e.equipment_name, e.model_number, e.lab_location, e.status AS equipment_status, u.full_name AS reviewer_name
     FROM reservations r
     JOIN equipment e ON r.equipment_id = e.equipment_id
     LEFT JOIN users u ON r.reviewed_by = u.user_id
@@ -71,6 +151,32 @@ $resQuery = $pdo->prepare("
 ");
 $resQuery->execute([$userId]);
 $reservations = $resQuery->fetchAll();
+
+// Pre-compute self-service options (update / renew) for each reservation
+$nowTs = time();
+foreach ($reservations as &$r) {
+    $r['can_edit']  = in_array($r['status'], ['pending', 'confirmed'], true) && strtotime($r['start_time']) > $nowTs;
+    $r['can_renew'] = false;
+    $r['renew_label'] = '';
+    $r['renew_block'] = '';
+
+    if (in_array($r['status'], ['pending', 'confirmed', 'checked_out'], true) && strtotime($r['end_time']) > $nowTs) {
+        $next = getNextSlotWindow($r['end_time']);
+        $r['renew_label'] = $next['label'];
+
+        if ($r['equipment_status'] !== 'operational') {
+            $r['renew_block'] = 'Equipment not operational';
+        } else {
+            $avail = getWindowAvailability($pdo, (int)$r['equipment_id'], $next['start'], $next['end']);
+            if ($avail === 'free') {
+                $r['can_renew'] = true;
+            } else {
+                $r['renew_block'] = ($avail === 'maintenance') ? 'Next slot under maintenance' : 'Next slot already booked';
+            }
+        }
+    }
+}
+unset($r);
 
 // Fetch in-app notifications
 $notifications = getRecentNotifications($userId, 10);
@@ -165,18 +271,44 @@ $completedCount = count(array_filter($reservations, fn($r) => in_array($r['statu
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <?php if (in_array($res['status'], ['pending', 'confirmed'], true)): ?>
-                                            <form action="my_bookings.php" method="POST" onsubmit="return confirm('Are you sure you want to cancel reservation #<?= $res['reservation_id'] ?>? This restores the slot to the general laboratory pool.');">
-                                                <?= csrfField() ?>
-                                                <input type="hidden" name="action" value="cancel_booking">
-                                                <input type="hidden" name="reservation_id" value="<?= (int)$res['reservation_id'] ?>">
-                                                <button type="submit" class="btn btn-danger btn-sm" style="padding:0.25rem 0.5rem;font-size:0.775rem;">
-                                                    Cancel Slot
-                                                </button>
-                                            </form>
-                                        <?php else: ?>
-                                            <span style="font-size:0.8rem; color:var(--text-muted);">&mdash;</span>
-                                        <?php endif; ?>
+                                        <?php $hasAction = false; ?>
+                                        <div style="display:flex; flex-direction:column; gap:0.35rem; align-items:flex-start;">
+                                            <?php if ($res['can_edit']): $hasAction = true; ?>
+                                                <a href="reserve.php?edit=<?= (int)$res['reservation_id'] ?>" class="btn btn-secondary btn-sm" style="padding:0.25rem 0.5rem;font-size:0.775rem;">
+                                                    Update
+                                                </a>
+                                            <?php endif; ?>
+
+                                            <?php if ($res['can_renew']): $hasAction = true; ?>
+                                                <form action="my_bookings.php" method="POST" style="margin:0;" onsubmit="return confirm('Renew reservation #<?= (int)$res['reservation_id'] ?> for the next slot (<?= sanitize($res['renew_label']) ?>)?');">
+                                                    <?= csrfField() ?>
+                                                    <input type="hidden" name="action" value="renew_booking">
+                                                    <input type="hidden" name="reservation_id" value="<?= (int)$res['reservation_id'] ?>">
+                                                    <button type="submit" class="btn btn-primary btn-sm" style="padding:0.25rem 0.5rem;font-size:0.775rem;" title="Book the next slot: <?= sanitize($res['renew_label']) ?>">
+                                                        Renew +<?= SLOT_HOURS ?>h
+                                                    </button>
+                                                </form>
+                                            <?php elseif ($res['renew_block'] !== ''): $hasAction = true; ?>
+                                                <span style="font-size:0.72rem; color:var(--text-muted);" title="Next slot: <?= sanitize($res['renew_label']) ?>">
+                                                    Renew unavailable: <?= sanitize($res['renew_block']) ?>
+                                                </span>
+                                            <?php endif; ?>
+
+                                            <?php if (in_array($res['status'], ['pending', 'confirmed'], true)): $hasAction = true; ?>
+                                                <form action="my_bookings.php" method="POST" style="margin:0;" onsubmit="return confirm('Are you sure you want to cancel reservation #<?= $res['reservation_id'] ?>? This restores the slot to the general laboratory pool.');">
+                                                    <?= csrfField() ?>
+                                                    <input type="hidden" name="action" value="cancel_booking">
+                                                    <input type="hidden" name="reservation_id" value="<?= (int)$res['reservation_id'] ?>">
+                                                    <button type="submit" class="btn btn-danger btn-sm" style="padding:0.25rem 0.5rem;font-size:0.775rem;">
+                                                        Cancel Slot
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
+
+                                            <?php if (!$hasAction): ?>
+                                                <span style="font-size:0.8rem; color:var(--text-muted);">&mdash;</span>
+                                            <?php endif; ?>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>

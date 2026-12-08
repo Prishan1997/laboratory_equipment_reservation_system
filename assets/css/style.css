@@ -624,6 +624,96 @@ a:hover {
   box-shadow: 0 0 0 2px #2563eb;
 }
 
+/* Fixed 4-hour slot picker (radio cards) */
+.slot-grid-fixed {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.slot-option {
+  position: relative;
+  display: block;
+  margin: 0;
+}
+
+.slot-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.slot-option .slot-card {
+  display: block;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 0.5rem;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.slot-option .slot-time {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+
+.slot-option .slot-status {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.slot-option.free .slot-card {
+  background-color: #f0fdf4;
+  border-color: #86efac;
+  color: #15803d;
+}
+
+.slot-option.free .slot-card:hover {
+  background-color: #bbf7d0;
+  border-color: #22c55e;
+}
+
+.slot-option.current .slot-card {
+  background-color: #fefce8;
+  border-color: #fde68a;
+  color: #a16207;
+}
+
+.slot-option.booked .slot-card,
+.slot-option.past .slot-card {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.slot-option.past .slot-card {
+  opacity: 0.6;
+}
+
+.slot-option.maintenance .slot-card {
+  background-color: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+  cursor: not-allowed;
+}
+
+.slot-option input[type="radio"]:checked + .slot-card {
+  background-color: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+  box-shadow: 0 0 0 2px #2563eb;
+}
+
+.slot-option input[type="radio"]:focus-visible + .slot-card {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
 /* ==========================================================================
    Data Tables
    ========================================================================== */

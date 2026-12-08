@@ -225,3 +225,95 @@ function detectMaintenanceCollision(PDO $pdo, int $equipmentId, string $startDat
     $result = $stmt->fetch();
     return $result ?: null;
 }
+
+/* ==========================================================================
+   Fixed 4-Hour Time Slot Engine
+   A day is divided into SLOTS_PER_DAY consecutive blocks of SLOT_HOURS,
+   beginning at SLOT_DAY_START_HOUR (default: 6 slots covering 00:00-24:00).
+   ========================================================================== */
+
+const SLOT_HOURS          = 4;
+const SLOT_DAY_START_HOUR = 0;
+const SLOTS_PER_DAY       = 6;
+
+/**
+ * Build the list of fixed slots for a given date (Y-m-d).
+ *
+ * @return array<int, array{index:int, start:string, end:string, label:string}>
+ */
+function getDailySlots(string $date): array
+{
+    $slots = [];
+    $dayBase = new DateTimeImmutable($date . ' 00:00:00');
+
+    for ($i = 0; $i < SLOTS_PER_DAY; $i++) {
+        $startHour = SLOT_DAY_START_HOUR + ($i * SLOT_HOURS);
+        $start = $dayBase->modify('+' . $startHour . ' hours');
+        $end   = $start->modify('+' . SLOT_HOURS . ' hours');
+
+        $slots[$i] = [
+            'index' => $i,
+            'start' => $start->format('Y-m-d H:i:s'),
+            'end'   => $end->format('Y-m-d H:i:s'),
+            'label' => $start->format('H:i') . ' – ' . ($end->format('H:i') === '00:00' ? '24:00' : $end->format('H:i')),
+        ];
+    }
+
+    return $slots;
+}
+
+/**
+ * Resolve a slot by date and index. Returns null for an invalid index/date.
+ */
+function getSlotByIndex(string $date, int $index): ?array
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $index < 0 || $index >= SLOTS_PER_DAY) {
+        return null;
+    }
+    return getDailySlots($date)[$index] ?? null;
+}
+
+/**
+ * Return the slot window that immediately follows the given end datetime
+ * (aligned to the slot grid), used for booking renewal.
+ *
+ * @return array{start:string, end:string, label:string}
+ */
+function getNextSlotWindow(string $endDateTime): array
+{
+    $endTs = strtotime($endDateTime);
+    $date  = date('Y-m-d', $endTs);
+
+    foreach ([$date, date('Y-m-d', strtotime($date . ' +1 day'))] as $d) {
+        foreach (getDailySlots($d) as $slot) {
+            if (strtotime($slot['start']) >= $endTs) {
+                return [
+                    'start' => $slot['start'],
+                    'end'   => $slot['end'],
+                    'label' => date('M d', strtotime($slot['start'])) . ', ' . $slot['label'],
+                ];
+            }
+        }
+    }
+
+    // Fallback (should not be reached with a full-day slot grid)
+    $start = date('Y-m-d H:i:s', $endTs);
+    $end   = date('Y-m-d H:i:s', $endTs + SLOT_HOURS * 3600);
+    return ['start' => $start, 'end' => $end, 'label' => formatDateTime($start)];
+}
+
+/**
+ * Determine availability of a time window for a piece of equipment.
+ *
+ * @return string 'free' | 'booked' | 'maintenance'
+ */
+function getWindowAvailability(PDO $pdo, int $equipmentId, string $start, string $end, ?int $excludeReservationId = null): string
+{
+    if (detectMaintenanceCollision($pdo, $equipmentId, $start, $end)) {
+        return 'maintenance';
+    }
+    if (detectReservationCollision($pdo, $equipmentId, $start, $end, $excludeReservationId)) {
+        return 'booked';
+    }
+    return 'free';
+}
