@@ -42,17 +42,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $confirmPassword = (string)($_POST['confirm_password'] ?? '');
         $safetyAgreement = isset($_POST['safety_agreement']);
 
-        // Input Validations
-        if (empty($formData['full_name']) || empty($formData['email']) || empty($formData['id_number'])) {
-            $errorMessage = 'Please complete all required identity credentials.';
-        } elseif (!filter_var($formData['email'], FILTER_VALIDATE_EMAIL)) {
-            $errorMessage = 'Please provide a valid institutional email address.';
-        } elseif (strlen($password) < 6) {
-            $errorMessage = 'Security policy requires a password of at least 6 characters.';
-        } elseif ($password !== $confirmPassword) {
-            $errorMessage = 'The entered passwords do not match. Please verify.';
-        } elseif (!$safetyAgreement) {
-            $errorMessage = 'You must confirm adherence to the Laboratory Safety Protocols.';
+        // Input Validations (Pure Validation Function in includes/validation.php)
+        $validationError = validateRegistrationInput([
+            'full_name'        => $formData['full_name'],
+            'email'            => $formData['email'],
+            'id_number'        => $formData['id_number'],
+            'role'             => $formData['role'],
+            'password'         => $password,
+            'confirm_password' => $confirmPassword,
+            'safety_agreement' => $safetyAgreement,
+        ]);
+
+        if ($validationError !== null) {
+            $errorMessage = $validationError;
         } else {
             $pdo = getDBConnection();
 
@@ -267,6 +269,5 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <p>Laboratory Equipment Reservation System &bull; Candidate: Prishan Samarasinghe (MSc in IT)</p>
 </footer>
 
-<script src="assets/js/app.js"></script>
 </body>
 </html>

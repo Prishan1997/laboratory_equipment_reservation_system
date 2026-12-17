@@ -113,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("
                         UPDATE equipment 
                         SET status = 'maintenance', 
-                            maintenance_note = 'Defect reported during return from Res #' || ? 
+                            maintenance_note = CONCAT('Defect reported during return from Res #', ?) 
                         WHERE equipment_id = ?
                     ")->execute([$reservationId, $targetRes['equipment_id']]);
                 }

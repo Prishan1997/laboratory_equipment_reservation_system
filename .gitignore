@@ -8,3 +8,7 @@ Thumbs.db
 cookies.txt
 .vscode/
 .idea/
+
+# Local test binaries & PHPUnit cache
+tools/
+.phpunit.result.cache

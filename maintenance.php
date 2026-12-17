@@ -30,15 +30,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $maintType     = trim((string)($_POST['maintenance_type'] ?? 'routine_calibration'));
         $notes         = trim((string)($_POST['servicing_notes'] ?? ''));
 
-        if ($equipmentId <= 0 || empty($startDatetime) || empty($endDatetime) || empty($notes)) {
-            $errorMessage = 'Please complete all required blackout and servicing fields.';
-        } else {
-            $startTs = strtotime($startDatetime);
-            $endTs   = strtotime($endDatetime);
+        $validationError = validateMaintenanceWindow($equipmentId, $startDatetime, $endDatetime, $notes);
 
-            if (!$startTs || !$endTs || $endTs <= $startTs) {
-                $errorMessage = 'End datetime must be later than the declared maintenance start datetime.';
-            } else {
+        if ($validationError !== null) {
+            $errorMessage = $validationError;
+        } else {
+            $startTs = (int)strtotime($startDatetime);
+            $endTs   = (int)strtotime($endDatetime);
+            {
                 $startFormatted = date('Y-m-d H:i:s', $startTs);
                 $endFormatted   = date('Y-m-d H:i:s', $endTs);
 

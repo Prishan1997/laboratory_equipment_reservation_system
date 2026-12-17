@@ -83,7 +83,7 @@ $today       = date('Y-m-d');
 $defaultDate = $isEdit ? date('Y-m-d', strtotime($editing['start_time'])) : $today;
 
 $selectedDate = trim((string)($_GET['date'] ?? $defaultDate));
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $selectedDate) || !strtotime($selectedDate)) {
+if (!isValidIsoCalendarDate($selectedDate)) {
     $selectedDate = $defaultDate;
 }
 if ($selectedDate < $today) {
@@ -114,15 +114,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $purposeValue = $purpose;
 
         $slot = $hasSlot ? getSlotByIndex($slotDate, (int)$postedIndex) : null;
+        $validationError = validateReservationRequest($slot, $purpose, (string)$equipment['status'], time());
 
-        if (!$slot) {
-            $errorMessage = 'Please select one of the available 4-hour time slots.';
-        } elseif ($purpose === '') {
-            $errorMessage = 'Research Purpose / Thesis Description is mandatory.';
-        } elseif (strtotime($slot['start']) <= time()) {
-            $errorMessage = 'The selected time slot has already started or passed. Please choose a future slot.';
-        } elseif ($equipment['status'] === 'maintenance') {
-            $errorMessage = 'Cannot reserve: Equipment is declared under active maintenance.';
+        if ($validationError !== null) {
+            $errorMessage = $validationError;
         } else {
             $startFormatted = $slot['start'];
             $endFormatted   = $slot['end'];

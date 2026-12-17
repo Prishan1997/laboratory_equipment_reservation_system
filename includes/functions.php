@@ -8,6 +8,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/validation.php';
 
 /**
  * Set a session flash message.
@@ -267,7 +268,7 @@ function getDailySlots(string $date): array
  */
 function getSlotByIndex(string $date, int $index): ?array
 {
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $index < 0 || $index >= SLOTS_PER_DAY) {
+    if (!isValidIsoCalendarDate($date) || $index < 0 || $index >= SLOTS_PER_DAY) {
         return null;
     }
     return getDailySlots($date)[$index] ?? null;
