@@ -28,7 +28,7 @@ $isEdit  = $editId > 0;
 $editing = null;
 
 if ($isEdit) {
-    $stmt = $pdo->prepare("SEL ECT * FROM reservations WHERE reservation_id = ? AND user_id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM reservations WHERE reservation_id = ? AND user_id = ?");
     $stmt->execute([$editId, $userId]);
     $editing = $stmt->fetch();
 
