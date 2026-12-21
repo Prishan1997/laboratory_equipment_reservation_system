@@ -2,9 +2,9 @@
 
 Generated automatically by PHPUnit (`php -c C:\xampp\php\php.ini tools\phpunit.phar --testdox`).
 
-- **Run Timestamp:** Sat 12 Dec 2026, 04:41:21
+- **Run Timestamp:** Sun 20 Dec 2026, 06:09:52
 - **Runtime:** PHP 8.0.30, PHPUnit 9.6.39
-- **Summary:** 30 cases executed — **30 Passed**, **0 Failed**
+- **Summary:** 38 cases executed — **38 Passed**, **0 Failed**
 
 ## Unit Test Cases
 
@@ -45,3 +45,16 @@ Generated automatically by PHPUnit (`php -c C:\xampp\php\php.ini tools\phpunit.p
 | IT-06 | Reschedule resets confirmed booking to pending | Res #1 moved to 2026-12-20 08:00-12:00 (requires_approval=1) | pending \| reviewed_by=NULL | pending \| reviewed_by=NULL | Pass |
 | IT-07 | Defective return writes maintenance_note | Return Res #1 on Equip #1 as defective | maintenance \| Defect reported during return from Res #1 | maintenance \| Defect reported during return from Res #1 | Pass |
 | IT-08 | CSRF check & Login/Register DOM integrity | Valid+forged CSRF; inspect Login.php <form> & register.php scripts | csrf=ok, loginForms=1, deadAppJs=no | csrf=ok, loginForms=1, deadAppJs=no | Pass |
+
+## System & HTTP Endpoint Test Cases
+
+| ID | Test Case | Input | Expected Result | Actual Result | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| ST-01 | Unauthenticated guard leaks 0 HTML bytes | GET /approvals.php (no session) | HTTP 302 -> login.php \| bodyBytes=0 | HTTP 302 -> login.php \| bodyBytes=0 | Pass |
+| ST-02 | Student POST /Login.php auth & cookie flags | POST /Login.php (student credentials) | HTTP 302 -> catalog.php \| cookieFlags=HttpOnly+Strict | HTTP 302 -> catalog.php \| cookieFlags=HttpOnly+Strict | Pass |
+| ST-03 | Role mismatch on POST /Login.php blocked | Student credentials with role="admin" | Blocked with Access Mismatch alert | Blocked with Access Mismatch alert | Pass |
+| ST-04 | GET /catalog.php XSS & filter safety | GET /catalog.php?keyword=<script>alert(1)</script> | HTTP 200 \| Reflected XSS escaped | HTTP 200 \| Reflected XSS escaped | Pass |
+| ST-05 | Unauthorized CSV export returns HTTP 403 | Student GET /reports.php?export=csv | HTTP 403 \| isHtmlRedirect=no | HTTP 403 \| isHtmlRedirect=no | Pass |
+| ST-06 | Admin CSV export & date param sanitization | GET /reports.php?export=csv&start_date=2026-99-99"evil | HTTP 200 \| csv=yes \| sanitizedDisposition=yes \| headerCols=yes | HTTP 200 \| csv=yes \| sanitizedDisposition=yes \| headerCols=yes | Pass |
+| ST-07 | Approvals endpoint state & ENUM guard | POST /approvals.php checkout & invalid ENUM on cancelled Res #1 | afterCheckout=cancelled \| afterReturn=cancelled \| httpStatus=302 | afterCheckout=cancelled \| afterReturn=cancelled \| httpStatus=302 | Pass |
+| ST-08 | E2E create, PRG flash & cancel lifecycle | POST /reserve.php -> GET /my_bookings.php -> POST cancel_booking | createHttp=302 \| flashSurvived=yes \| cancelledViaApi=yes | createHttp=302 \| flashSurvived=yes \| cancelledViaApi=yes | Pass |

@@ -8,7 +8,8 @@
 declare(strict_types=1);
 
 $pageTitle = 'Maintenance Scheduler';
-require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/functions.php';
 requireRole(['supervisor', 'admin']);
 
 $pdo = getDBConnection();
@@ -144,6 +145,8 @@ $logsStmt = $pdo->query("
     LIMIT 15
 ");
 $recentLogs = $logsStmt->fetchAll();
+
+require_once __DIR__ . '/includes/header.php';
 ?>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">

@@ -8,7 +8,8 @@
 declare(strict_types=1);
 
 $pageTitle = 'My Bookings';
-require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/functions.php';
 requireLogin();
 
 $pdo = getDBConnection();
@@ -187,6 +188,8 @@ $totalCount = count($reservations);
 $confirmedCount = count(array_filter($reservations, fn($r) => $r['status'] === 'confirmed'));
 $pendingCount = count(array_filter($reservations, fn($r) => $r['status'] === 'pending'));
 $completedCount = count(array_filter($reservations, fn($r) => in_array($r['status'], ['completed', 'checked_out'])));
+
+require_once __DIR__ . '/includes/header.php';
 ?>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">

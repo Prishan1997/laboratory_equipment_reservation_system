@@ -15,8 +15,17 @@ requireRole(['admin', 'supervisor']);
 
 $pdo = getDBConnection();
 
-$startDate = trim((string)($_GET['start_date'] ?? date('Y-m-01')));
-$endDate   = trim((string)($_GET['end_date'] ?? date('Y-m-t')));
+$defaultStart = date('Y-m-01');
+$defaultEnd   = date('Y-m-t');
+
+$rawStart  = trim((string)($_GET['start_date'] ?? $defaultStart));
+$rawEnd    = trim((string)($_GET['end_date'] ?? $defaultEnd));
+$startDate = isValidIsoCalendarDate($rawStart) ? $rawStart : $defaultStart;
+$endDate   = isValidIsoCalendarDate($rawEnd)   ? $rawEnd   : $defaultEnd;
+
+if ($startDate > $endDate) {
+    [$startDate, $endDate] = [$endDate, $startDate];
+}
 $equipFilter = (int)($_GET['equipment_id'] ?? 0);
 
 // Check if CSV export is requested

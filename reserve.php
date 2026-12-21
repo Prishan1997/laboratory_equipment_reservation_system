@@ -12,7 +12,8 @@
 declare(strict_types=1);
 
 $pageTitle = 'Booking Engine';
-require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/functions.php';
 requireLogin();
 
 $pdo = getDBConnection();
@@ -27,7 +28,7 @@ $isEdit  = $editId > 0;
 $editing = null;
 
 if ($isEdit) {
-    $stmt = $pdo->prepare("SELECT * FROM reservations WHERE reservation_id = ? AND user_id = ?");
+    $stmt = $pdo->prepare("SEL ECT * FROM reservations WHERE reservation_id = ? AND user_id = ?");
     $stmt->execute([$editId, $userId]);
     $editing = $stmt->fetch();
 
@@ -330,6 +331,8 @@ if ($postedIndex !== null && ($_POST['slot_date'] ?? '') === $selectedDate
         }
     }
 }
+
+require_once __DIR__ . '/includes/header.php';
 ?>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem;">

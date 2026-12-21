@@ -79,7 +79,7 @@ abstract class LersTestCase extends TestCase
             '',
         ];
 
-        foreach (['Unit' => 'Unit Test Cases', 'Integration' => 'Integration & Database Test Cases'] as $suiteKey => $heading) {
+        foreach (['Unit' => 'Unit Test Cases', 'Integration' => 'Integration & Database Test Cases', 'System' => 'System & HTTP Endpoint Test Cases'] as $suiteKey => $heading) {
             $rows = array_filter(self::$recorded, static fn(array $r): bool => $r['suite'] === $suiteKey);
             if (empty($rows)) {
                 continue;

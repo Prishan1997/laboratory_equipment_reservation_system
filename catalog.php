@@ -8,7 +8,8 @@
 declare(strict_types=1);
 
 $pageTitle = 'Equipment Catalog';
-require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/functions.php';
 requireLogin();
 
 $pdo = getDBConnection();
@@ -19,13 +20,16 @@ $keyword  = trim((string)($_GET['keyword'] ?? ''));
 $labRoom  = trim((string)($_GET['lab_location'] ?? ''));
 $status   = trim((string)($_GET['status'] ?? ''));
 
-// Build Dynamic SQL Query
+// Build Dynamic SQL Query (distinct named placeholders for native MySQL prepared statements)
 $sql = "SELECT * FROM equipment WHERE 1=1";
 $params = [];
 
 if ($keyword !== '') {
-    $sql .= " AND (equipment_name LIKE :keyword OR description LIKE :keyword OR model_number LIKE :keyword)";
-    $params[':keyword'] = '%' . $keyword . '%';
+    $sql .= " AND (equipment_name LIKE :kw_name OR description LIKE :kw_desc OR model_number LIKE :kw_model)";
+    $likeVal = '%' . $keyword . '%';
+    $params[':kw_name']  = $likeVal;
+    $params[':kw_desc']  = $likeVal;
+    $params[':kw_model'] = $likeVal;
 }
 
 if ($labRoom !== '' && $labRoom !== 'all') {
@@ -45,6 +49,8 @@ $equipmentList = $stmt->fetchAll();
 // Get unique lab locations for the dropdown
 $labStmt = $pdo->query("SELECT DISTINCT lab_location FROM equipment ORDER BY lab_location ASC");
 $allLabs = $labStmt->fetchAll(PDO::FETCH_COLUMN);
+
+require_once __DIR__ . '/includes/header.php';
 ?>
 
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">

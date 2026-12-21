@@ -109,6 +109,11 @@ function requireRole($roles): void
     requireLogin();
     if (!hasRole($roles)) {
         http_response_code(403);
+        if (isset($_GET['export'])) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo '403 Forbidden: Insufficient role privileges for data export.';
+            exit;
+        }
         $_SESSION['flash_error'] = 'Access Denied: You do not hold required administrative authorization for that view.';
         header('Location: catalog.php');
         exit;

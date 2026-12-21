@@ -8,7 +8,8 @@
 declare(strict_types=1);
 
 $pageTitle = 'Supervisor Approval Queue';
-require_once __DIR__ . '/includes/header.php';
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/functions.php';
 requireRole(['supervisor', 'admin']);
 
 $pdo = getDBConnection();
@@ -34,98 +35,116 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $targetRes = $resStmt->fetch();
 
         if ($targetRes) {
-            // 1. APPROVE
+            // 1. APPROVE (valid only from 'pending')
             if ($action === 'approve') {
-                $upd = $pdo->prepare("
-                    UPDATE reservations 
-                    SET status = 'confirmed', reviewed_by = ? 
-                    WHERE reservation_id = ?
-                ");
-                $upd->execute([$supervisorId, $reservationId]);
+                if ($targetRes['status'] !== 'pending') {
+                    setFlash('warning', 'Only Pending reservations can be approved.');
+                } else {
+                    $upd = $pdo->prepare("
+                        UPDATE reservations 
+                        SET status = 'confirmed', reviewed_by = ? 
+                        WHERE reservation_id = ? AND status = 'pending'
+                    ");
+                    $upd->execute([$supervisorId, $reservationId]);
 
-                createNotification(
-                    (int)$targetRes['user_id'],
-                    'Reservation Approved',
-                    sprintf('Your reservation #%d for %s has been confirmed by %s.', $reservationId, $targetRes['equipment_name'], $currentUser['full_name']),
-                    'booking_confirmed'
-                );
+                    createNotification(
+                        (int)$targetRes['user_id'],
+                        'Reservation Approved',
+                        sprintf('Your reservation #%d for %s has been confirmed by %s.', $reservationId, $targetRes['equipment_name'], $currentUser['full_name']),
+                        'booking_confirmed'
+                    );
 
-                setFlash('success', 'Reservation #' . $reservationId . ' confirmed successfully.');
-            }
-            // 2. REJECT
-            elseif ($action === 'reject') {
-                $reason = trim((string)($_POST['rejection_reason'] ?? ''));
-                if (empty($reason)) {
-                    $reason = 'Does not meet departmental safety or justification criteria.';
+                    setFlash('success', 'Reservation #' . $reservationId . ' confirmed successfully.');
                 }
-
-                $upd = $pdo->prepare("
-                    UPDATE reservations 
-                    SET status = 'rejected', reviewed_by = ?, rejection_reason = ? 
-                    WHERE reservation_id = ?
-                ");
-                $upd->execute([$supervisorId, $reason, $reservationId]);
-
-                createNotification(
-                    (int)$targetRes['user_id'],
-                    'Reservation Rejected',
-                    sprintf('Reservation #%d for %s was rejected: %s', $reservationId, $targetRes['equipment_name'], $reason),
-                    'booking_rejected'
-                );
-
-                setFlash('warning', 'Reservation #' . $reservationId . ' rejected.');
             }
-            // 3. PHYSICAL CHECK-OUT
+            // 2. REJECT (valid only from 'pending')
+            elseif ($action === 'reject') {
+                if ($targetRes['status'] !== 'pending') {
+                    setFlash('warning', 'Only Pending reservations can be rejected.');
+                } else {
+                    $reason = trim((string)($_POST['rejection_reason'] ?? ''));
+                    if (empty($reason)) {
+                        $reason = 'Does not meet departmental safety or justification criteria.';
+                    }
+
+                    $upd = $pdo->prepare("
+                        UPDATE reservations 
+                        SET status = 'rejected', reviewed_by = ?, rejection_reason = ? 
+                        WHERE reservation_id = ? AND status = 'pending'
+                    ");
+                    $upd->execute([$supervisorId, $reason, $reservationId]);
+
+                    createNotification(
+                        (int)$targetRes['user_id'],
+                        'Reservation Rejected',
+                        sprintf('Reservation #%d for %s was rejected: %s', $reservationId, $targetRes['equipment_name'], $reason),
+                        'booking_rejected'
+                    );
+
+                    setFlash('warning', 'Reservation #' . $reservationId . ' rejected.');
+                }
+            }
+            // 3. PHYSICAL CHECK-OUT (valid only from 'confirmed')
             elseif ($action === 'checkout') {
-                $upd = $pdo->prepare("
-                    UPDATE reservations 
-                    SET status = 'checked_out', checked_out_at = NOW() 
-                    WHERE reservation_id = ?
-                ");
-                $upd->execute([$reservationId]);
+                if ($targetRes['status'] !== 'confirmed') {
+                    setFlash('warning', 'Only Confirmed reservations can be checked out.');
+                } else {
+                    $upd = $pdo->prepare("
+                        UPDATE reservations 
+                        SET status = 'checked_out', checked_out_at = NOW() 
+                        WHERE reservation_id = ? AND status = 'confirmed'
+                    ");
+                    $upd->execute([$reservationId]);
 
-                createNotification(
-                    (int)$targetRes['user_id'],
-                    'Equipment Possessed (Checked-Out)',
-                    sprintf('Physical possession of %s was officially registered at %s.', $targetRes['equipment_name'], date('H:i')),
-                    'system'
-                );
+                    createNotification(
+                        (int)$targetRes['user_id'],
+                        'Equipment Possessed (Checked-Out)',
+                        sprintf('Physical possession of %s was officially registered at %s.', $targetRes['equipment_name'], date('H:i')),
+                        'system'
+                    );
 
-                setFlash('info', 'Apparatus physical check-out logged for reservation #' . $reservationId);
+                    setFlash('info', 'Apparatus physical check-out logged for reservation #' . $reservationId);
+                }
             }
-            // 4. PHYSICAL RETURN & CONDITION LOG
+            // 4. PHYSICAL RETURN & CONDITION LOG (valid only from 'checked_out')
             elseif ($action === 'return') {
-                $condition = trim((string)($_POST['return_condition'] ?? 'operational'));
+                $allowedConditions = ['operational', 'requires_cleaning', 'minor_wear', 'defective'];
+                $rawCondition = trim((string)($_POST['return_condition'] ?? 'operational'));
+                $condition = in_array($rawCondition, $allowedConditions, true) ? $rawCondition : null;
                 $consumables = trim((string)($_POST['consumable_notes'] ?? ''));
 
-                $upd = $pdo->prepare("
-                    UPDATE reservations 
-                    SET status = 'completed', 
-                        returned_at = NOW(), 
-                        return_condition = ?, 
-                        consumable_notes = ? 
-                    WHERE reservation_id = ?
-                ");
-                $upd->execute([$condition, $consumables, $reservationId]);
+                if ($targetRes['status'] !== 'checked_out' || $condition === null) {
+                    setFlash('warning', 'Invalid return state or condition value.');
+                } else {
+                    $upd = $pdo->prepare("
+                        UPDATE reservations 
+                        SET status = 'completed', 
+                            returned_at = NOW(), 
+                            return_condition = ?, 
+                            consumable_notes = ? 
+                        WHERE reservation_id = ? AND status = 'checked_out'
+                    ");
+                    $upd->execute([$condition, $consumables, $reservationId]);
 
-                // If defective, update equipment status to maintenance
-                if ($condition === 'defective') {
-                    $pdo->prepare("
-                        UPDATE equipment 
-                        SET status = 'maintenance', 
-                            maintenance_note = CONCAT('Defect reported during return from Res #', ?) 
-                        WHERE equipment_id = ?
-                    ")->execute([$reservationId, $targetRes['equipment_id']]);
+                    // If defective, update equipment status to maintenance
+                    if ($condition === 'defective') {
+                        $pdo->prepare("
+                            UPDATE equipment 
+                            SET status = 'maintenance', 
+                                maintenance_note = CONCAT('Defect reported during return from Res #', ?) 
+                            WHERE equipment_id = ?
+                        ")->execute([$reservationId, $targetRes['equipment_id']]);
+                    }
+
+                    createNotification(
+                        (int)$targetRes['user_id'],
+                        'Equipment Successfully Returned',
+                        sprintf('Physical return of %s concluded. Assessed Condition: %s.', $targetRes['equipment_name'], strtoupper($condition)),
+                        'system'
+                    );
+
+                    setFlash('success', 'Equipment return processed and condition report committed.');
                 }
-
-                createNotification(
-                    (int)$targetRes['user_id'],
-                    'Equipment Successfully Returned',
-                    sprintf('Physical return of %s concluded. Assessed Condition: %s.', $targetRes['equipment_name'], strtoupper($condition)),
-                    'system'
-                );
-
-                setFlash('success', 'Equipment return processed and condition report committed.');
             }
         }
     }
@@ -156,6 +175,8 @@ $activeStmt = $pdo->query("
     ORDER BY r.start_time ASC
 ");
 $activeReservations = $activeStmt->fetchAll();
+
+require_once __DIR__ . '/includes/header.php';
 ?>
 
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">

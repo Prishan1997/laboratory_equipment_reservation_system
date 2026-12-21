@@ -12,5 +12,8 @@
         <testsuite name="Integration">
             <directory>tests/Integration</directory>
         </testsuite>
+        <testsuite name="System">
+            <directory>tests/System</directory>
+        </testsuite>
     </testsuites>
 </phpunit>
